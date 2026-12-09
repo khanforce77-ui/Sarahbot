@@ -1,0 +1,20 @@
+{
+  "name": "sarah-whatsapp-bot",
+  "version": "1.0.0",
+  "description": "AI WhatsApp auto-reply bot for a real estate consultant, with a Telegram property catalog and owner hand-off.",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "node-telegram-bot-api": "^0.66.0",
+    "qrcode": "^1.5.4",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.26.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
