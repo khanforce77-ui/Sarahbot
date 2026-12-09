@@ -1,6 +1,7 @@
-// Guided WhatsApp menu (Buy / Rent / Sell / Chat with Sarah).
-// Clients tap numbers; the bot walks them from main menu -> listings ->
-// basic detail -> full detail + photos. Reliable, no AI matching needed.
+// Guided WhatsApp menu (Buy / Rent / Sell / Connect with Sarah).
+// The bot is Sarah's assistant: it helps automatically, and connects the
+// client to Sarah (the human) when they want. Clients tap numbers; the bot
+// walks them main menu -> listings -> basic detail -> full detail + photos.
 // If a client types free text instead of a number, we fall back to the AI.
 
 const AGENT_NAME = process.env.AGENT_NAME || 'Sarah Khan';
@@ -23,12 +24,12 @@ function propMatchesType(p, type) {
 
 // ---------- message builders ----------
 function mainMenu() {
-  return `Hello! 👋 Welcome to *${AGENT_NAME}*.\n` +
-    `How can we help you today?\n\n` +
+  return `Hi! 👋 I'm *${AGENT_NAME}*'s assistant.\n` +
+    `How can I help you today?\n\n` +
     `1️⃣  Buy a property 🏠\n` +
     `2️⃣  Rent a property 🔑\n` +
     `3️⃣  Sell my property 💼\n` +
-    `4️⃣  Chat with ${firstName()} 💬\n\n` +
+    `4️⃣  Connect with ${firstName()} 💬\n\n` +
     `Please reply with a number (1-4).`;
 }
 
@@ -46,7 +47,7 @@ function basicDetail(p) {
   lines.push('');
   lines.push('Reply:');
   lines.push('• *more* — full details & photos 📷');
-  lines.push(`• *sarah* — talk to ${firstName()} 💬`);
+  lines.push(`• *${firstName().toLowerCase()}* — connect with ${firstName()} 💬`);
   lines.push('• *0* — back to the list');
   return lines.join('\n');
 }
@@ -74,15 +75,15 @@ function showListings(store, chatId, type) {
   const props = store.listProps().filter((p) => propMatchesType(p, type));
   if (!props.length) {
     store.clearMenu(chatId);
-    const reply = `We don't have a matching ${type} listing right now, but ${AGENT_NAME} will find the best options for you and get in touch shortly. 🙏`;
+    const reply = `I don't have a matching ${type} listing right now. I'll let ${firstName()} know and she'll find the best options for you and get back to you shortly. 🙏`;
     return { actions: [{ kind: 'text', text: reply }], handoff: true, handoffReply: reply };
   }
   const ids = props.map((p) => String(p.id));
   store.setMenu(chatId, { stage: 'listings', type, listingIds: ids });
   const label = type === 'buy' ? '*Buy* 🏠' : type === 'rent' ? '*Rent* 🔑' : '';
   const lines = props.map((p, i) => listingLine(p, i));
-  const text = `Here are our available properties for ${label}:\n\n${lines.join('\n')}\n\n` +
-    `Reply with a *number* to see details.\n*0* — main menu   •   *sarah* — talk to ${firstName()}`;
+  const text = `Here are the available properties for ${label}:\n\n${lines.join('\n')}\n\n` +
+    `Reply with a *number* to see details.\n*0* — main menu   •   *${firstName().toLowerCase()}* — connect with ${firstName()}`;
   return { actions: [{ kind: 'text', text }] };
 }
 
@@ -98,7 +99,7 @@ function showFull(store, chatId, st) {
   if (!p) return { useAI: true };
   const actions = [{ kind: 'text', text: fullDetail(p) }];
   for (const img of p.images || []) actions.push({ kind: 'media', path: img });
-  actions.push({ kind: 'text', text: `Interested? Reply *sarah* to talk to ${AGENT_NAME}, or *0* for the list.` });
+  actions.push({ kind: 'text', text: `Interested? Reply *${firstName().toLowerCase()}* to connect with ${firstName()}, or *0* for the list.` });
   return { actions };
 }
 
@@ -106,9 +107,9 @@ function handoff(store, chatId, reason) {
   store.clearMenu(chatId);
   let reply;
   if (reason === 'sell') {
-    reply = `Great! Please share your property details (area, size, expected price) and ${AGENT_NAME} will help you sell it. She'll contact you shortly. 🙏`;
+    reply = `Great! Please share your property details (area, size, expected price) and I'll pass them to ${firstName()} — she'll get back to you shortly. 🙏`;
   } else {
-    reply = `Sure! ${AGENT_NAME} will connect with you shortly to help you personally. 🙏`;
+    reply = `Sure! I'll connect you with ${firstName()} — she'll get back to you personally in a moment. 🙏`;
   }
   return { actions: [{ kind: 'text', text: reply }], handoff: true, handoffReply: reply };
 }
@@ -125,7 +126,7 @@ function handleMenu({ chatId, text, store }) {
 
   // Universal shortcuts (work at any stage).
   if (t === 'menu' || t === 'main' || t === 'start' || t === 'hi' || t === 'hello') return showMain(store, chatId);
-  if (t === 'sarah' || t === 'agent' || t === 'human' || t === 'call' || t === 'talk') return handoff(store, chatId, 'chat');
+  if (t === firstName().toLowerCase() || t === 'sarah' || t === 'agent' || t === 'human' || t === 'connect' || t === 'call' || t === 'talk') return handoff(store, chatId, 'chat');
 
   if (st.stage === 'main') {
     if (num === 1 || t === 'buy') return showListings(store, chatId, 'buy');
