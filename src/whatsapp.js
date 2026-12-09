@@ -3,6 +3,8 @@
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcodeTerminal = require('qrcode-terminal');
 const QRCode = require('qrcode');
+const { handleMenu } = require('./menu');
+const { handoffMinutes } = require('./telegram');
 
 function propCaption(p) {
   const bits = [p.area, p.beds, p.price, p.type].filter(Boolean).join(' | ');
@@ -94,8 +96,8 @@ function initWhatsApp({ store, ai, telegram }) {
         return;
       }
 
-      // New conversation, or 24h+ since last message -> reset history so the bot re-greets fresh.
-      if (store.isFreshSession(chatId)) store.clearHistory(chatId);
+      // New conversation, or 24h+ since last message -> reset so the bot re-greets with the menu.
+      if (store.isFreshSession(chatId)) { store.clearHistory(chatId); store.clearMenu(chatId); }
 
       store.addHistory(chatId, 'user', text);
 
@@ -110,6 +112,25 @@ function initWhatsApp({ store, ai, telegram }) {
         return;
       }
 
+      // ---- Guided menu first (Buy / Rent / Sell / Chat with Sarah) ----
+      const m = handleMenu({ chatId, text, store });
+      if (m && !m.useAI) {
+        for (const act of m.actions || []) {
+          if (act.kind === 'text') {
+            await client.sendMessage(chatId, act.text);
+            store.addHistory(chatId, 'assistant', act.text);
+          } else if (act.kind === 'media') {
+            try { await client.sendMessage(chatId, MessageMedia.fromFilePath(act.path)); } catch (e) { console.error('send media', e.message); }
+          }
+        }
+        if (m.handoff) {
+          store.pauseChat(chatId, handoffMinutes());
+          await telegram.notifyLead({ chatId, name, text, reply: m.handoffReply || '' });
+        }
+        return;
+      }
+
+      // ---- AI fallback: client typed free text (any language) instead of a menu number ----
       const properties = store.listProps();
       const result = await ai.generateReply({ clientText: text, history: store.getHistory(chatId), properties });
 
@@ -118,13 +139,12 @@ function initWhatsApp({ store, ai, telegram }) {
         store.addHistory(chatId, 'assistant', result.reply);
       }
 
-      // Send matched properties as one details-and-links message each.
+      // Send matched properties as one details-and-links message each (+ photos).
       for (const pid of result.propertyIds || []) {
         const p = store.getProp(pid);
         if (!p) continue;
         await client.sendMessage(chatId, propertyMessage(p));
-        // Fallback: if no photos link but Sarah uploaded images, send them too.
-        if (!p.pics && p.images && p.images.length) {
+        if (p.images && p.images.length) {
           for (let i = 0; i < p.images.length; i++) {
             try { await client.sendMessage(chatId, MessageMedia.fromFilePath(p.images[i])); } catch (e) { console.error('send media', e.message); }
           }
@@ -133,7 +153,7 @@ function initWhatsApp({ store, ai, telegram }) {
 
       // Hand off to Sarah when needed
       if (result.handoff) {
-        store.pauseChat(chatId, Number(process.env.HANDOFF_MINUTES || 0));
+        store.pauseChat(chatId, handoffMinutes());
         await telegram.notifyLead({ chatId, name, text, reply: result.reply });
       }
     } catch (e) {

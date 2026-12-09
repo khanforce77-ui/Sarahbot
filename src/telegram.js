@@ -1,10 +1,8 @@
 // Telegram side: Sarah adds properties here, gets lead alerts, and can reply to clients.
 const TelegramBot = require('node-telegram-bot-api');
-const fs = require('fs');
-const path = require('path');
 
 function parseCaption(caption) {
-  // Line 1: "Area | Beds | Price | Type"
+  // Line 1: "Area | Beds | Price | Type | Purpose(Buy/Rent/Sell)"
   // Then any of:  Pics: <link>   Location: <link>   3D: <link>
   // Everything else = description.
   const text = (caption || '').trim();
@@ -23,15 +21,21 @@ function parseCaption(caption) {
     else descLines.push(l);
   }
   return {
-    area: first[0] || '', beds: first[1] || '', price: first[2] || '', type: first[3] || '',
+    area: first[0] || '', beds: first[1] || '', price: first[2] || '', type: first[3] || '', purpose: first[4] || '',
     desc: descLines.join('\n').trim(), pics, location, threeD,
   };
 }
 
 function propertySummary(p) {
-  const bits = [p.area, p.beds, p.price, p.type].filter(Boolean).join(' | ');
+  const bits = [p.area, p.beds, p.price, p.type, p.purpose].filter(Boolean).join(' | ');
   const links = [p.pics && '📷 ' + p.pics, p.location && '📍 ' + p.location, p.threeD && '🎥 ' + p.threeD].filter(Boolean).join('\n');
-  return [bits, p.desc, links].filter(Boolean).join('\n');
+  const imgs = (p.images && p.images.length) ? `🖼️ ${p.images.length} photo(s)` : '';
+  return [bits, p.desc, links, imgs].filter(Boolean).join('\n');
+}
+
+// Does a caption/text actually carry property info (not just photos)?
+function hasPropText(f) {
+  return !!(f.area || f.beds || f.price || f.type || f.desc);
 }
 
 function initTelegram({ store, getWhatsApp }) {
@@ -39,11 +43,13 @@ function initTelegram({ store, getWhatsApp }) {
   const OWNERS = (process.env.OWNER_CHAT_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
   const bot = new TelegramBot(token, { polling: true });
 
-  // Maps a Telegram "new lead" message id -> the client's WhatsApp chat id,
-  // so when Sarah replies to that message, we relay it to the client.
+  // Maps a Telegram "new lead" message id -> the client's WhatsApp chat id.
   const leadMap = {};
   // Album buffering (several photos arrive as separate messages with same media_group_id).
   const albums = {};
+  // Last photos-only property waiting for its details text (sent in a separate message).
+  let pendingPhotoProp = null; // { id, at }
+  const PENDING_MS = 30 * 60 * 1000; // 30 min window to attach details
 
   function isOwner(msg) {
     if (OWNERS.length === 0) return true; // not set yet: allow
@@ -51,8 +57,7 @@ function initTelegram({ store, getWhatsApp }) {
   }
 
   async function downloadPhoto(fileId) {
-    const dest = await bot.downloadFile(fileId, store.MEDIA_DIR);
-    return dest; // absolute path
+    return await bot.downloadFile(fileId, store.MEDIA_DIR); // absolute path
   }
 
   async function flushAlbum(gid) {
@@ -63,30 +68,50 @@ function initTelegram({ store, getWhatsApp }) {
     for (const fid of a.photos) {
       try { images.push(await downloadPhoto(fid)); } catch (e) { console.error('photo dl', e.message); }
     }
-    const fields = parseCaption(a.caption);
+    const capt = (a.caption || '').trim();
+
+    // "/edit <id>" as the photo caption -> replace that property's photos (+text if given)
+    const em = capt.match(/^\/edit\s+(\S+)/i);
+    if (em) {
+      const id = em[1];
+      const rest = capt.split('\n').slice(1).join('\n').trim();
+      const fields = rest ? parseCaption(rest) : {};
+      fields.images = images;
+      const p = store.updateProp(id, fields);
+      bot.sendMessage(a.chat, p ? `✏️ Updated #${id} (photos replaced)\n${propertySummary(p)}` : `Not found: #${id}`);
+      return;
+    }
+
+    const fields = parseCaption(capt);
     const prop = store.saveProp({ ...fields, images });
-    bot.sendMessage(a.chat, `✅ Property saved (#${prop.id})\n${propertySummary(prop)}\n\nRemove: /delete ${prop.id}`);
+    if (hasPropText(fields)) {
+      pendingPhotoProp = null;
+      bot.sendMessage(a.chat, `✅ Property saved (#${prop.id})\n${propertySummary(prop)}\n\n✏️ Edit: /edit ${prop.id}    🗑️ Remove: /delete ${prop.id}`);
+    } else {
+      // photos only -> wait for the details message
+      pendingPhotoProp = { id: prop.id, at: Date.now() };
+      bot.sendMessage(a.chat, `📷 ${images.length} photo(s) saved (#${prop.id}).\n\nAb iski *details ek message mein* bhejo (pehli line):\n\`Area | Beds | Price | Type | Buy\`\n\nMain khud in photos ke saath jod dunga. (Ya /delete ${prop.id})`, { parse_mode: 'Markdown' });
+    }
   }
 
-  // ---- Photos = add property ----
+  // ---- Photos = add / edit property ----
   bot.on('photo', (msg) => {
     if (!isOwner(msg)) return;
     const gid = msg.media_group_id || ('single_' + msg.message_id);
     const photo = msg.photo[msg.photo.length - 1]; // largest size
     if (!albums[gid]) {
       albums[gid] = { photos: [], caption: '', chat: msg.chat.id };
-      setTimeout(() => flushAlbum(gid), 2000);
+      setTimeout(() => flushAlbum(gid), 2500);
     }
     albums[gid].photos.push(photo.file_id);
     if (msg.caption) albums[gid].caption = msg.caption;
   });
 
-  // ---- Text messages: commands + replies to leads ----
+  // ---- Text messages: commands + replies to leads + add/edit property ----
   bot.on('message', async (msg) => {
     const text = (msg.text || '').trim();
     if (!text) return; // photos handled above
 
-    // /whoami works for anyone, so Sarah can find her chat id for OWNER_CHAT_ID
     if (text === '/whoami') {
       bot.sendMessage(msg.chat.id, `Your Telegram chat id is: ${msg.chat.id}\nPut this in the .env file as OWNER_CHAT_ID.`);
       return;
@@ -100,7 +125,7 @@ function initTelegram({ store, getWhatsApp }) {
       if (wa) {
         try {
           await wa.sendText(chatId, text);
-          store.pauseChat(chatId, Number(process.env.HANDOFF_MINUTES || 0));
+          store.pauseChat(chatId, handoffMinutes());
           bot.sendMessage(msg.chat.id, '✅ Sent to the client on WhatsApp. (AI stays off for this chat.)');
         } catch (e) {
           bot.sendMessage(msg.chat.id, '⚠️ Could not send: ' + e.message);
@@ -114,39 +139,61 @@ function initTelegram({ store, getWhatsApp }) {
     if (text === '/start' || text === '/help') {
       bot.sendMessage(msg.chat.id,
         '🏠 *Sarah Property Bot*\n\n' +
-        '*Add a property:* send its photo(s) with a caption like:\n' +
-        '`Dubai Marina | 2 BHK | 1.8M AED | Apartment`\n' +
+        '*Add a property — 2 easy ways:*\n' +
+        '1) Send the photo(s) *with* a caption, OR\n' +
+        '2) Send the photo(s) first, then send the details in the *next* message.\n\n' +
+        '*Details format (first line):*\n' +
+        '`Area | Beds | Price | Type | Buy`\n' +
+        'Example:\n' +
+        '`Dubai Marina | 2 BHK | 1.8M AED | Apartment | Buy`\n' +
         '`Sea view, high floor, ready. 1,250 sqft.`\n' +
-        '(First line = Area | Beds | Price | Type. Next lines = details.)\n\n' +
+        '(Last part = Buy / Rent / Sell. Next lines = details.)\n\n' +
         '*Commands:*\n' +
         '/list – show all properties\n' +
+        '/edit <id> – edit a property (then details on next lines)\n' +
         '/delete <id> – remove a property\n' +
-        '/on – turn auto-reply ON\n' +
-        '/off – turn auto-reply OFF\n' +
+        '/on – auto-reply ON   /off – auto-reply OFF\n' +
         '/resume <whatsapp-id> – let AI handle a chat again\n' +
-        '/personal add <number> – family/friend: bot stays quiet, you reply\n' +
+        '/personal add <number> – family/friend: bot stays quiet\n' +
         '/personal – show personal numbers\n' +
-        '/code – get a fresh WhatsApp link code (phone-number linking)\n' +
+        '/code – fresh WhatsApp link code\n' +
         '/status – connection + settings\n\n' +
-        'When a client needs you, I will alert you here. *Reply to that alert* and I will send your message to the client on WhatsApp.',
+        'When a client needs you, I alert you here. *Reply to that alert* and I send your message to the client.',
         { parse_mode: 'Markdown' });
       return;
     }
 
     if (text === '/list') {
       const props = store.listProps();
-      if (!props.length) { bot.sendMessage(msg.chat.id, 'No properties yet. Send a photo with a caption to add one.'); return; }
+      if (!props.length) { bot.sendMessage(msg.chat.id, 'No properties yet. Send a photo (with or without caption) to add one.'); return; }
       const lines = props.map(p => {
-        const bits = [p.area, p.beds, p.price, p.type].filter(Boolean).join(' | ');
+        const bits = [p.area, p.beds, p.price, p.type, p.purpose].filter(Boolean).join(' | ') || '(no details yet)';
         return `#${p.id}  ${bits}  (${(p.images || []).length}📷)`;
       });
       bot.sendMessage(msg.chat.id, '🏠 Properties:\n' + lines.join('\n'));
       return;
     }
 
+    // /edit <id> \n Area | Beds | Price | Type | Purpose \n details...
+    if (text.startsWith('/edit')) {
+      const lines = text.split('\n');
+      const id = (lines[0].split(/\s+/)[1] || '').trim();
+      if (!id) { bot.sendMessage(msg.chat.id, 'Usage:\n/edit <id>\nArea | Beds | Price | Type | Buy\nnew details...'); return; }
+      const rest = lines.slice(1).join('\n').trim();
+      if (!rest) {
+        bot.sendMessage(msg.chat.id, `Send the new details under the command, e.g.:\n/edit ${id}\nDubai Marina | 2 BHK | 1.8M AED | Apartment | Buy\nUpdated details here...\n\n(To change only photos: send the new photos with caption "/edit ${id}".)`);
+        return;
+      }
+      const fields = parseCaption(rest);
+      const p = store.updateProp(id, fields);
+      bot.sendMessage(msg.chat.id, p ? `✏️ Updated #${id}\n${propertySummary(p)}` : `Not found: #${id}`);
+      return;
+    }
+
     if (text.startsWith('/delete')) {
       const id = text.split(/\s+/)[1];
       if (!id) { bot.sendMessage(msg.chat.id, 'Usage: /delete <id>'); return; }
+      if (pendingPhotoProp && String(pendingPhotoProp.id) === String(id)) pendingPhotoProp = null;
       bot.sendMessage(msg.chat.id, store.deleteProp(id) ? `🗑️ Deleted #${id}.` : `Not found: #${id}`);
       return;
     }
@@ -158,6 +205,7 @@ function initTelegram({ store, getWhatsApp }) {
       const id = text.split(/\s+/)[1];
       if (!id) { bot.sendMessage(msg.chat.id, 'Usage: /resume <whatsapp-id>  (see the lead alert)'); return; }
       store.resumeChat(id);
+      store.clearMenu(id);
       bot.sendMessage(msg.chat.id, `🤖 AI will handle ${id} again.`);
       return;
     }
@@ -200,14 +248,25 @@ function initTelegram({ store, getWhatsApp }) {
         `Auto-reply: ${store.isAutoReply() ? '🟢 ON' : '🔴 OFF'}\n` +
         `Properties: ${store.listProps().length}\n` +
         `Personal numbers: ${store.listPersonal().length}\n` +
-        `Chats with Sarah: ${store.pausedChats().length}`);
+        `Chats with Sarah: ${store.pausedChats().length}\n` +
+        `Auto-resume after handoff: ${handoffMinutes()} min`);
       return;
     }
 
     // Property add via text: first line looks like "Area | Beds | Price | Type"
     if (text.split('\n')[0].includes('|')) {
-      const prop = store.saveProp(parseCaption(text));
-      bot.sendMessage(msg.chat.id, `✅ Property saved (#${prop.id})\n${propertySummary(prop)}\n\nRemove: /delete ${prop.id}`);
+      const fields = parseCaption(text);
+      // If photos were just sent and are waiting for details, attach to them.
+      if (pendingPhotoProp && (Date.now() - pendingPhotoProp.at) < PENDING_MS) {
+        const p = store.updateProp(pendingPhotoProp.id, fields);
+        if (p) {
+          pendingPhotoProp = null;
+          bot.sendMessage(msg.chat.id, `✅ Details attached to the photos (#${p.id})\n${propertySummary(p)}\n\n✏️ Edit: /edit ${p.id}    🗑️ Remove: /delete ${p.id}`);
+          return;
+        }
+      }
+      const prop = store.saveProp(fields);
+      bot.sendMessage(msg.chat.id, `✅ Property saved (#${prop.id})\n${propertySummary(prop)}\n\n✏️ Edit: /edit ${prop.id}    🗑️ Remove: /delete ${prop.id}`);
       return;
     }
   });
@@ -245,4 +304,11 @@ function initTelegram({ store, getWhatsApp }) {
   return { sendQR, notifyText, notifyLead };
 }
 
-module.exports = { initTelegram };
+// Minutes a chat stays with Sarah after hand-off before the AI may resume.
+// Default 1440 = 24h (bot auto-takes the chat back after a day).
+function handoffMinutes() {
+  const v = Number(process.env.HANDOFF_MINUTES);
+  return Number.isFinite(v) && v > 0 ? v : 1440;
+}
+
+module.exports = { initTelegram, handoffMinutes };

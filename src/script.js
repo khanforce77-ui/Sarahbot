@@ -43,7 +43,7 @@ Return ONLY a JSON object, nothing else:
 function propertyLines(properties) {
   if (!properties || properties.length === 0) return '(no properties available right now)';
   return properties.map(p => {
-    const bits = [p.area, p.beds, p.price, p.type].filter(Boolean).join(' | ');
+    const bits = [p.area, p.beds, p.price, p.type, p.purpose && `for ${p.purpose}`].filter(Boolean).join(' | ');
     const desc = p.desc ? ` — ${p.desc}` : '';
     const imgs = p.images && p.images.length ? ` [${p.images.length} photo(s)]` : '';
     return `#${p.id}: ${bits}${desc}${imgs}`;
