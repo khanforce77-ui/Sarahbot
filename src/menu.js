@@ -23,7 +23,7 @@ function propMatchesType(p, type) {
 
 // ---------- message builders ----------
 function mainMenu() {
-  return `Hello! 👋 Welcome to *${AGENT_NAME} Properties*.\n` +
+  return `Hello! 👋 Welcome to *${AGENT_NAME}*.\n` +
     `How can we help you today?\n\n` +
     `1️⃣  Buy a property 🏠\n` +
     `2️⃣  Rent a property 🔑\n` +
