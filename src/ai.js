@@ -26,15 +26,18 @@ async function generateReply({ clientText, history, properties }) {
   // Retry a few times on transient overload (503) or rate limit (429).
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000); // safety net
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-      });
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
 
       if (res.status === 503 || res.status === 429) {
         console.error(`[AI] model busy (${res.status}), attempt ${attempt}/3`);
-        if (attempt < 3) { await sleep(1500 * attempt); continue; }
+        if (attempt < 3) { await sleep(700 * attempt); continue; }
         return fallback();
       }
       if (!res.ok) {
@@ -55,7 +58,7 @@ async function generateReply({ clientText, history, properties }) {
       };
     } catch (e) {
       console.error('[AI] request failed', e.message, `(attempt ${attempt}/3)`);
-      if (attempt < 3) { await sleep(1000 * attempt); continue; }
+      if (attempt < 3) { await sleep(600 * attempt); continue; }
       return fallback();
     }
   }

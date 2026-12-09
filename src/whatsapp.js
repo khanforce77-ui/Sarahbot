@@ -131,8 +131,14 @@ function initWhatsApp({ store, ai, telegram }) {
       }
 
       // ---- AI fallback: client typed free text (any language) instead of a menu number ----
+      // Show "typing…" so the client knows a reply is on the way (AI takes a couple seconds).
+      let waChat = null;
+      try { waChat = await msg.getChat(); await waChat.sendStateTyping(); } catch (e) {}
+
       const properties = store.listProps();
       const result = await ai.generateReply({ clientText: text, history: store.getHistory(chatId), properties });
+
+      try { if (waChat) await waChat.clearState(); } catch (e) {}
 
       if (result.reply) {
         await client.sendMessage(chatId, result.reply);
