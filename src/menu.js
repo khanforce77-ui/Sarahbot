@@ -98,7 +98,17 @@ function showFull(store, chatId, st) {
   const p = store.getProp(st.listingId);
   if (!p) return { useAI: true };
   const actions = [{ kind: 'text', text: fullDetail(p) }];
-  for (const img of p.images || []) actions.push({ kind: 'media', path: img });
+  const imgs = p.images || [];
+  const base = (process.env.BASE_URL || '').replace(/\/+$/, '');
+  if (base && imgs.length) {
+    // Clean: 1 cover photo + ONE gallery link (no photo spam).
+    actions.push({ kind: 'media', path: imgs[0] });
+    const label = imgs.length > 1 ? `📷 See all ${imgs.length} photos` : '📷 View photo';
+    actions.push({ kind: 'text', text: `${label}: ${base}/p/${p.id}` });
+  } else {
+    // No gallery configured yet -> send the photos directly.
+    for (const img of imgs) actions.push({ kind: 'media', path: img });
+  }
   actions.push({ kind: 'text', text: `Interested? Reply *${firstName().toLowerCase()}* to connect with ${firstName()}, or *0* for the list.` });
   return { actions };
 }
