@@ -84,7 +84,17 @@ module.exports = {
     state.paused[chatId] = until;
     saveState();
   },
-  resumeChat(chatId) { delete state.paused[chatId]; saveState(); },
+  // Forgiving resume: matches with or without the @lid / @c.us suffix.
+  resumeChat(chatId) {
+    const target = normNum(chatId);
+    let removed = false;
+    for (const k of Object.keys(state.paused)) {
+      if (k === chatId || normNum(k) === target) { delete state.paused[k]; delete state.menu[k]; removed = true; }
+    }
+    saveState();
+    return removed;
+  },
+  resumeAll() { const n = Object.keys(state.paused).length; state.paused = {}; state.menu = {}; saveState(); return n; },
   isPaused(chatId) {
     const v = state.paused[chatId];
     if (!v) return false;

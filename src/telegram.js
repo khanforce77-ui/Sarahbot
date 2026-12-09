@@ -201,12 +201,17 @@ function initTelegram({ store, getWhatsApp }) {
     if (text === '/on') { store.setAutoReply(true); bot.sendMessage(msg.chat.id, '🟢 Auto-reply is ON.'); return; }
     if (text === '/off') { store.setAutoReply(false); bot.sendMessage(msg.chat.id, '🔴 Auto-reply is OFF. (Clients get no automatic reply.)'); return; }
 
+    if (text === '/resumeall') {
+      const n = store.resumeAll();
+      bot.sendMessage(msg.chat.id, `🤖 AI resumed for ALL chats (${n} were paused). Everyone gets auto-replies again.`);
+      return;
+    }
+
     if (text.startsWith('/resume')) {
       const id = text.split(/\s+/)[1];
-      if (!id) { bot.sendMessage(msg.chat.id, 'Usage: /resume <whatsapp-id>  (see the lead alert)'); return; }
-      store.resumeChat(id);
-      store.clearMenu(id);
-      bot.sendMessage(msg.chat.id, `🤖 AI will handle ${id} again.`);
+      if (!id) { bot.sendMessage(msg.chat.id, 'Usage: /resume <whatsapp-id>  (see the lead alert)\nOr /resumeall to resume every chat.'); return; }
+      const ok = store.resumeChat(id);
+      bot.sendMessage(msg.chat.id, ok ? `🤖 AI will handle ${id} again.` : `No paused chat matched "${id}". Try /resumeall to resume everything.`);
       return;
     }
 

@@ -101,16 +101,11 @@ function initWhatsApp({ store, ai, telegram }) {
 
       store.addHistory(chatId, 'user', text);
 
-      // If Sarah is handling this chat, just let her — don't auto-reply.
-      if (store.isPaused(chatId)) {
-        telegram.notifyText(`💬 (${name}) ${text}`);
-        return;
-      }
-      // Global auto-reply off: forward so Sarah still sees it.
-      if (!store.isAutoReply()) {
-        telegram.notifyText(`💬 (auto-reply OFF) ${name}: ${text}`);
-        return;
-      }
+      // If Sarah is handling this chat (handed off), stay silent.
+      // She sees the client's messages on her own WhatsApp and replies there — no Telegram noise.
+      if (store.isPaused(chatId)) return;
+      // Global auto-reply OFF: stay silent too (Sarah handles everything on WhatsApp).
+      if (!store.isAutoReply()) return;
 
       // ---- Guided menu first (Buy / Rent / Sell / Chat with Sarah) ----
       const m = handleMenu({ chatId, text, store });
