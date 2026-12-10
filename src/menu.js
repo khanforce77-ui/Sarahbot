@@ -103,8 +103,8 @@ function showFull(store, chatId, st) {
   const base = (process.env.BASE_URL || '').replace(/\/+$/, '');
   const hasGalleryMedia = imgs.length || vids.length || p.videoUrl;
   if (base && hasGalleryMedia) {
-    // Clean: 1 cover photo (if any) + ONE gallery link (photos + video). No spam.
-    if (imgs.length) actions.push({ kind: 'media', path: imgs[0] });
+    // Clean: just ONE gallery link (photos + video). No photo in the chat — the
+    // link's own preview card shows a thumbnail automatically.
     const bits = [];
     if (imgs.length) bits.push(`${imgs.length} photo${imgs.length > 1 ? 's' : ''}`);
     const vc = vids.length + (p.videoUrl ? 1 : 0);
