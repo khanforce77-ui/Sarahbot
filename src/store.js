@@ -42,7 +42,7 @@ module.exports = {
   getProp(id) { return props.find(p => String(p.id) === String(id)); },
   saveProp(p) {
     const id = Date.now().toString().slice(-8);
-    const prop = { id, area: '', beds: '', price: '', type: '', purpose: '', desc: '', pics: '', location: '', threeD: '', images: [], createdAt: Date.now(), ...p };
+    const prop = { id, area: '', beds: '', price: '', type: '', purpose: '', desc: '', pics: '', location: '', threeD: '', videoUrl: '', images: [], videos: [], createdAt: Date.now(), ...p };
     prop.id = id;
     props.push(prop);
     saveProps();
@@ -53,7 +53,7 @@ module.exports = {
   updateProp(id, fields) {
     const p = props.find(x => String(x.id) === String(id));
     if (!p) return null;
-    for (const k of ['area', 'beds', 'price', 'type', 'purpose', 'desc', 'pics', 'location', 'threeD']) {
+    for (const k of ['area', 'beds', 'price', 'type', 'purpose', 'desc', 'pics', 'location', 'threeD', 'videoUrl']) {
       if (fields[k] !== undefined && fields[k] !== '') p[k] = fields[k];
     }
     if (Array.isArray(fields.images) && fields.images.length) {
@@ -61,14 +61,19 @@ module.exports = {
       for (const img of p.images || []) { try { fs.unlinkSync(img); } catch (e) {} }
       p.images = fields.images;
     }
+    if (Array.isArray(fields.videos) && fields.videos.length) {
+      for (const v of p.videos || []) { try { fs.unlinkSync(v); } catch (e) {} }
+      p.videos = fields.videos;
+    }
     saveProps();
     return p;
   },
   deleteProp(id) {
     const i = props.findIndex(p => String(p.id) === String(id));
     if (i < 0) return false;
-    // remove image files
+    // remove image + video files
     for (const img of props[i].images || []) { try { fs.unlinkSync(img); } catch (e) {} }
+    for (const v of props[i].videos || []) { try { fs.unlinkSync(v); } catch (e) {} }
     props.splice(i, 1);
     saveProps();
     return true;

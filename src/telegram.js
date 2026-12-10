@@ -8,7 +8,7 @@ function parseCaption(caption) {
   const text = (caption || '').trim();
   const lines = text.split('\n');
   const first = (lines[0] || '').split('|').map((s) => s.trim());
-  let pics = '', location = '', threeD = '';
+  let pics = '', location = '', threeD = '', videoUrl = '';
   const descLines = [];
   for (let i = 1; i < lines.length; i++) {
     const l = lines[i].trim();
@@ -18,19 +18,23 @@ function parseCaption(caption) {
     if (low.startsWith('pics:') || low.startsWith('photos:') || low.startsWith('pic:') || low.startsWith('images:')) pics = val;
     else if (low.startsWith('location:') || low.startsWith('loc:') || low.startsWith('map:')) location = val;
     else if (low.startsWith('3d') || low.startsWith('tour:')) threeD = val;
+    else if (low.startsWith('video:') || low.startsWith('vid:') || low.startsWith('youtube:')) videoUrl = val;
     else descLines.push(l);
   }
   return {
     area: first[0] || '', beds: first[1] || '', price: first[2] || '', type: first[3] || '', purpose: first[4] || '',
-    desc: descLines.join('\n').trim(), pics, location, threeD,
+    desc: descLines.join('\n').trim(), pics, location, threeD, videoUrl,
   };
 }
 
 function propertySummary(p) {
   const bits = [p.area, p.beds, p.price, p.type, p.purpose].filter(Boolean).join(' | ');
-  const links = [p.pics && '📷 ' + p.pics, p.location && '📍 ' + p.location, p.threeD && '🎥 ' + p.threeD].filter(Boolean).join('\n');
-  const imgs = (p.images && p.images.length) ? `🖼️ ${p.images.length} photo(s)` : '';
-  return [bits, p.desc, links, imgs].filter(Boolean).join('\n');
+  const links = [p.pics && '📷 ' + p.pics, p.location && '📍 ' + p.location, p.threeD && '🎥 ' + p.threeD, p.videoUrl && '📹 ' + p.videoUrl].filter(Boolean).join('\n');
+  const media = [
+    (p.images && p.images.length) ? `🖼️ ${p.images.length} photo(s)` : '',
+    (p.videos && p.videos.length) ? `📹 ${p.videos.length} video(s)` : '',
+  ].filter(Boolean).join('  ');
+  return [bits, p.desc, links, media].filter(Boolean).join('\n');
 }
 
 // Does a caption/text actually carry property info (not just photos)?
@@ -65,33 +69,50 @@ function initTelegram({ store, getWhatsApp }) {
     if (!a) return;
     delete albums[gid];
     const images = [];
-    for (const fid of a.photos) {
+    for (const fid of (a.photos || [])) {
       try { images.push(await downloadPhoto(fid)); } catch (e) { console.error('photo dl', e.message); }
+    }
+    const videos = [];
+    for (const fid of (a.videos || [])) {
+      try { videos.push(await downloadPhoto(fid)); } catch (e) { console.error('video dl', e.message); }
     }
     const capt = (a.caption || '').trim();
 
-    // "/edit <id>" as the photo caption -> replace that property's photos (+text if given)
+    // "/edit <id>" as the caption -> replace that property's media (+text if given)
     const em = capt.match(/^\/edit\s+(\S+)/i);
     if (em) {
       const id = em[1];
       const rest = capt.split('\n').slice(1).join('\n').trim();
       const fields = rest ? parseCaption(rest) : {};
-      fields.images = images;
+      if (images.length) fields.images = images;
+      if (videos.length) fields.videos = videos;
       const p = store.updateProp(id, fields);
-      bot.sendMessage(a.chat, p ? `✏️ Updated #${id} (photos replaced)\n${propertySummary(p)}` : `Not found: #${id}`);
+      const what = [images.length && 'photos', videos.length && 'video'].filter(Boolean).join(' + ') || 'details';
+      bot.sendMessage(a.chat, p ? `✏️ Updated #${id} (${what} replaced)\n${propertySummary(p)}` : `Not found: #${id}`);
       return;
     }
 
     const fields = parseCaption(capt);
-    const prop = store.saveProp({ ...fields, images });
+    const prop = store.saveProp({ ...fields, images, videos });
+    const got = [images.length && `${images.length} photo(s)`, videos.length && `${videos.length} video(s)`].filter(Boolean).join(' + ') || 'media';
     if (hasPropText(fields)) {
       pendingPhotoProp = null;
       bot.sendMessage(a.chat, `✅ Property saved (#${prop.id})\n${propertySummary(prop)}\n\n✏️ Edit: /edit ${prop.id}    🗑️ Remove: /delete ${prop.id}`);
     } else {
-      // photos only -> wait for the details message
+      // media only -> wait for the details message
       pendingPhotoProp = { id: prop.id, at: Date.now() };
-      bot.sendMessage(a.chat, `📷 ${images.length} photo(s) saved (#${prop.id}).\n\nAb iski *details ek message mein* bhejo (pehli line):\n\`Area | Beds | Price | Type | Buy\`\n\nMain khud in photos ke saath jod dunga. (Ya /delete ${prop.id})`, { parse_mode: 'Markdown' });
+      bot.sendMessage(a.chat, `📷 ${got} saved (#${prop.id}).\n\nAb iski *details ek message mein* bhejo (pehli line):\n\`Area | Beds | Price | Type | Buy\`\n\nMain khud in ke saath jod dunga. (Ya /delete ${prop.id})`, { parse_mode: 'Markdown' });
     }
+  }
+
+  function ensureAlbum(gid, chatId) {
+    if (!albums[gid]) {
+      albums[gid] = { photos: [], videos: [], caption: '', chat: chatId };
+      setTimeout(() => flushAlbum(gid), 2500);
+    }
+    if (!albums[gid].photos) albums[gid].photos = [];
+    if (!albums[gid].videos) albums[gid].videos = [];
+    return albums[gid];
   }
 
   // ---- Photos = add / edit property ----
@@ -99,12 +120,27 @@ function initTelegram({ store, getWhatsApp }) {
     if (!isOwner(msg)) return;
     const gid = msg.media_group_id || ('single_' + msg.message_id);
     const photo = msg.photo[msg.photo.length - 1]; // largest size
-    if (!albums[gid]) {
-      albums[gid] = { photos: [], caption: '', chat: msg.chat.id };
-      setTimeout(() => flushAlbum(gid), 2500);
+    const al = ensureAlbum(gid, msg.chat.id);
+    al.photos.push(photo.file_id);
+    if (msg.caption) al.caption = msg.caption;
+  });
+
+  // ---- Videos = add / edit property (Telegram bot download limit: 20 MB) ----
+  bot.on('video', (msg) => {
+    if (!isOwner(msg)) return;
+    const v = msg.video;
+    if (v && v.file_size && v.file_size > 20 * 1024 * 1024) {
+      bot.sendMessage(msg.chat.id,
+        `⚠️ Video is ${Math.round(v.file_size / 1048576)}MB — too big. Telegram lets bots download only up to 20MB.\n\n` +
+        `Options:\n• Send a shorter / compressed clip (≤20MB), OR\n` +
+        `• Upload to YouTube (unlisted) or Drive, then add the link in the caption as:\n\`Video: <link>\``,
+        { parse_mode: 'Markdown' });
+      return;
     }
-    albums[gid].photos.push(photo.file_id);
-    if (msg.caption) albums[gid].caption = msg.caption;
+    const gid = msg.media_group_id || ('single_' + msg.message_id);
+    const al = ensureAlbum(gid, msg.chat.id);
+    al.videos.push(v.file_id);
+    if (msg.caption) al.caption = msg.caption;
   });
 
   // ---- Text messages: commands + replies to leads + add/edit property ----

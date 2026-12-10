@@ -12,6 +12,12 @@ function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
+function toYouTubeEmbed(url) {
+  if (!url) return '';
+  const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|v\/))([A-Za-z0-9_-]{6,})/);
+  return m ? 'https://www.youtube.com/embed/' + m[1] : '';
+}
+
 function galleryPage(p) {
   const title = [p.area, [p.beds, p.type].filter(Boolean).join(' ')].filter(Boolean).join(' — ') || 'Property';
   const imgs = (p.images || []).map((fp) => '/media/' + encodeURIComponent(path.basename(fp)));
@@ -23,7 +29,18 @@ function galleryPage(p) {
   ].filter(Boolean).join('');
   const grid = imgs.length
     ? imgs.map((u) => `<a href="${u}" target="_blank" rel="noopener"><img loading="lazy" src="${u}" alt=""></a>`).join('')
-    : '<p class="desc">No photos yet.</p>';
+    : '';
+
+  // Videos: local uploaded clips + an optional YouTube/Drive link.
+  const vids = (p.videos || []).map((fp) => '/media/' + encodeURIComponent(path.basename(fp)));
+  const yt = toYouTubeEmbed(p.videoUrl);
+  const videoHtml = [
+    ...vids.map((u) => `<video class="vid" controls preload="metadata" src="${u}"></video>`),
+    yt ? `<div class="ytwrap"><iframe src="${yt}" allow="fullscreen" allowfullscreen></iframe></div>`
+       : (p.videoUrl ? `<a class="lnk" href="${esc(p.videoUrl)}" target="_blank" rel="noopener">▶️ Watch video</a>` : ''),
+  ].filter(Boolean).join('');
+  const videoSection = videoHtml ? `<h2 class="sec">📹 Video</h2><div class="videos">${videoHtml}</div>` : '';
+  const gridSection = grid ? `<h2 class="sec">📷 Photos</h2><div class="grid">${grid}</div>` : '';
 
   return `<!DOCTYPE html>
 <html lang="en"><head>
@@ -42,6 +59,11 @@ function galleryPage(p) {
   .lnk{background:var(--card);color:var(--txt);text-decoration:none;padding:8px 12px;border-radius:10px;font-size:14px;border:1px solid #262b35}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
   .grid img{width:100%;height:150px;object-fit:cover;border-radius:10px;display:block;background:var(--card)}
+  .sec{font-size:15px;color:var(--mut);margin:18px 0 8px;font-weight:600}
+  .videos{display:flex;flex-direction:column;gap:12px}
+  .vid{width:100%;max-height:70vh;border-radius:12px;background:#000;display:block}
+  .ytwrap{position:relative;width:100%;padding-top:56.25%;border-radius:12px;overflow:hidden;background:#000}
+  .ytwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
   footer{color:var(--mut);font-size:13px;margin-top:22px;text-align:center}
 </style></head>
 <body><div class="wrap">
@@ -49,7 +71,8 @@ function galleryPage(p) {
   ${price}
   ${desc}
   <div class="links">${extraLinks}</div>
-  <div class="grid">${grid}</div>
+  ${videoSection}
+  ${gridSection}
   <footer>${esc(AGENT_NAME)} · tap a photo to enlarge</footer>
 </div></body></html>`;
 }

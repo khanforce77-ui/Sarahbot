@@ -99,12 +99,17 @@ function showFull(store, chatId, st) {
   if (!p) return { useAI: true };
   const actions = [{ kind: 'text', text: fullDetail(p) }];
   const imgs = p.images || [];
+  const vids = p.videos || [];
   const base = (process.env.BASE_URL || '').replace(/\/+$/, '');
-  if (base && imgs.length) {
-    // Clean: 1 cover photo + ONE gallery link (no photo spam).
-    actions.push({ kind: 'media', path: imgs[0] });
-    const label = imgs.length > 1 ? `📷 See all ${imgs.length} photos` : '📷 View photo';
-    actions.push({ kind: 'text', text: `${label}: ${base}/p/${p.id}` });
+  const hasGalleryMedia = imgs.length || vids.length || p.videoUrl;
+  if (base && hasGalleryMedia) {
+    // Clean: 1 cover photo (if any) + ONE gallery link (photos + video). No spam.
+    if (imgs.length) actions.push({ kind: 'media', path: imgs[0] });
+    const bits = [];
+    if (imgs.length) bits.push(`${imgs.length} photo${imgs.length > 1 ? 's' : ''}`);
+    const vc = vids.length + (p.videoUrl ? 1 : 0);
+    if (vc) bits.push(`${vc} video${vc > 1 ? 's' : ''}`);
+    actions.push({ kind: 'text', text: `📷 See all (${bits.join(' + ')}): ${base}/p/${p.id}` });
   } else {
     // No gallery configured yet -> send the photos directly.
     for (const img of imgs) actions.push({ kind: 'media', path: img });
