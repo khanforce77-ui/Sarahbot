@@ -131,9 +131,7 @@ function initTelegram({ store, getWhatsApp }) {
     const v = msg.video;
     if (v && v.file_size && v.file_size > 20 * 1024 * 1024) {
       bot.sendMessage(msg.chat.id,
-        `⚠️ Video is ${Math.round(v.file_size / 1048576)}MB — too big. Telegram lets bots download only up to 20MB.\n\n` +
-        `Options:\n• Send a shorter / compressed clip (≤20MB), OR\n` +
-        `• Upload to YouTube (unlisted) or Drive, then add the link in the caption as:\n\`Video: <link>\``,
+        `⚠️ Ye video ${Math.round(v.file_size / 1048576)}MB ki hai — thodi badi hai. Please thodi *chhoti / short* video bhej do (20MB tak), main gallery mein daal dunga.`,
         { parse_mode: 'Markdown' });
       return;
     }

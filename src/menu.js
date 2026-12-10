@@ -1,11 +1,12 @@
 // Guided WhatsApp menu (Buy / Rent / Sell / Connect with Sarah).
 // The bot is Sarah's assistant: it helps automatically, and connects the
-// client to Sarah (the human) when they want. Clients tap numbers; the bot
-// walks them main menu -> listings -> basic detail -> full detail + photos.
+// client to Sarah (the human) when they want. Clean, attractive templates.
 // If a client types free text instead of a number, we fall back to the AI.
 
 const AGENT_NAME = process.env.AGENT_NAME || 'Sarah Khan';
 const firstName = () => AGENT_NAME.split(/\s+/)[0] || AGENT_NAME;
+const NUM = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+const DIV = '━━━━━━━━━━━━';
 
 function normPurpose(p) {
   const x = (p || '').trim().toLowerCase();
@@ -22,46 +23,54 @@ function propMatchesType(p, type) {
   return pp === type;
 }
 
+// ---------- shared pieces ----------
+function headerBlock(p) {
+  const lines = [`🏡 *${p.area || ('Property #' + p.id)}*`];
+  const sub = [p.beds, p.type].filter(Boolean).join(' · ');
+  if (sub) lines.push(`🛏️ ${sub}`);
+  if (p.price) lines.push(`💰 *${p.price}*`);
+  return lines.join('\n');
+}
+
 // ---------- message builders ----------
 function mainMenu() {
-  return `Hi! 👋 I'm *${AGENT_NAME}*'s assistant.\n` +
+  return `👋 *Welcome to ${AGENT_NAME}*\n` +
+    `I'm here to help you find your perfect property 🏙️\n\n` +
     `How can I help you today?\n\n` +
     `1️⃣  Buy a property 🏠\n` +
     `2️⃣  Rent a property 🔑\n` +
     `3️⃣  Sell my property 💼\n` +
     `4️⃣  Connect with ${firstName()} 💬\n\n` +
-    `Please reply with a number (1-4).`;
+    `👉 Just reply with a number *(1-4)*`;
 }
 
 function listingLine(p, i) {
-  const head = [p.area, [p.beds, p.type].filter(Boolean).join(' ')].filter(Boolean).join(' — ');
-  const price = p.price ? ' — ' + p.price : '';
-  return `${i + 1}. ${head || ('Property #' + p.id)}${price}`;
+  const n = NUM[i] || `${i + 1}.`;
+  const sub = [p.beds, p.type].filter(Boolean).join(' · ');
+  const price = p.price ? ` — *${p.price}*` : '';
+  const tail = [sub, price].filter(Boolean).join('');
+  return `${n}  *${p.area || ('Property #' + p.id)}*${tail ? '\n     ' + sub + price : ''}`;
 }
 
 function basicDetail(p) {
-  const head = [p.area, [p.beds, p.type].filter(Boolean).join(' ')].filter(Boolean).join(' — ');
-  const lines = ['🏠 ' + (head || 'Property')];
-  if (p.price) lines.push('💰 ' + p.price);
-  if (p.desc) lines.push(p.desc.split('\n')[0]); // first line only = short
+  const lines = [headerBlock(p)];
+  if (p.desc) { lines.push(''); lines.push('📝 ' + p.desc.split('\n')[0]); } // short teaser
   lines.push('');
-  lines.push('Reply:');
-  lines.push('• *more* — full details & photos 📷');
-  lines.push(`• *${firstName().toLowerCase()}* — connect with ${firstName()} 💬`);
-  lines.push('• *0* — back to the list');
+  lines.push(DIV);
+  lines.push('▶️  *more*  — photos, video & full details');
+  lines.push(`💬  *${firstName().toLowerCase()}*  — talk to ${firstName()}`);
+  lines.push('🔙  *0*  — back to the list');
   return lines.join('\n');
 }
 
 function fullDetail(p) {
-  const head = [p.area, [p.beds, p.type].filter(Boolean).join(' ')].filter(Boolean).join(' — ');
-  const lines = ['🏠 ' + (head || 'Property')];
-  if (p.price) lines.push('💰 ' + p.price);
-  if (p.desc) lines.push(p.desc);
-  const links = [];
-  if (p.pics) links.push('📷 Photos: ' + p.pics);
-  if (p.location) links.push('📍 Location: ' + p.location);
-  if (p.threeD) links.push('🎥 3D Tour: ' + p.threeD);
-  if (links.length) { lines.push(''); lines.push(...links); }
+  const lines = [headerBlock(p)];
+  if (p.desc) { lines.push(''); lines.push(p.desc); }
+  const extra = [];
+  if (p.location) extra.push(`📍 Location: ${p.location}`);
+  if (p.threeD) extra.push(`🎥 3D Tour: ${p.threeD}`);
+  if (p.pics) extra.push(`🖼️ Photos: ${p.pics}`);
+  if (extra.length) { lines.push(''); lines.push(...extra); }
   return lines.join('\n');
 }
 
@@ -75,15 +84,15 @@ function showListings(store, chatId, type) {
   const props = store.listProps().filter((p) => propMatchesType(p, type));
   if (!props.length) {
     store.clearMenu(chatId);
-    const reply = `I don't have a matching ${type} listing right now. I'll let ${firstName()} know and she'll find the best options for you and get back to you shortly. 🙏`;
+    const reply = `I don't have a matching ${type} listing right now 😊\nBut ${firstName()} will find the best options for you and reach out shortly. 🙏`;
     return { actions: [{ kind: 'text', text: reply }], handoff: true, handoffReply: reply };
   }
   const ids = props.map((p) => String(p.id));
   store.setMenu(chatId, { stage: 'listings', type, listingIds: ids });
-  const label = type === 'buy' ? '*Buy* 🏠' : type === 'rent' ? '*Rent* 🔑' : '';
+  const label = type === 'buy' ? 'Buy 🏠' : type === 'rent' ? 'Rent 🔑' : '';
   const lines = props.map((p, i) => listingLine(p, i));
-  const text = `Here are the available properties for ${label}:\n\n${lines.join('\n')}\n\n` +
-    `Reply with a *number* to see details.\n*0* — main menu   •   *${firstName().toLowerCase()}* — connect with ${firstName()}`;
+  const text = `🏠 *Available for ${label}*\n\n${lines.join('\n\n')}\n\n${DIV}\n` +
+    `👉 Reply with a *number* to see details\n0️⃣ Menu   •   💬 Type *${firstName().toLowerCase()}* for ${firstName()}`;
   return { actions: [{ kind: 'text', text }] };
 }
 
@@ -103,18 +112,17 @@ function showFull(store, chatId, st) {
   const base = (process.env.BASE_URL || '').replace(/\/+$/, '');
   const hasGalleryMedia = imgs.length || vids.length || p.videoUrl;
   if (base && hasGalleryMedia) {
-    // Clean: just ONE gallery link (photos + video). No photo in the chat — the
-    // link's own preview card shows a thumbnail automatically.
+    // Just ONE gallery link (photos + video). No photo in the chat — the link's
+    // own preview card shows a thumbnail automatically.
     const bits = [];
     if (imgs.length) bits.push(`${imgs.length} photo${imgs.length > 1 ? 's' : ''}`);
     const vc = vids.length + (p.videoUrl ? 1 : 0);
     if (vc) bits.push(`${vc} video${vc > 1 ? 's' : ''}`);
-    actions.push({ kind: 'text', text: `📷 See all (${bits.join(' + ')}): ${base}/p/${p.id}` });
+    actions.push({ kind: 'text', text: `📸 *View ${bits.join(' + ')}:*\n${base}/p/${p.id}` });
   } else {
-    // No gallery configured yet -> send the photos directly.
     for (const img of imgs) actions.push({ kind: 'media', path: img });
   }
-  actions.push({ kind: 'text', text: `Interested? Reply *${firstName().toLowerCase()}* to connect with ${firstName()}, or *0* for the list.` });
+  actions.push({ kind: 'text', text: `${DIV}\n💬 *Interested?* Reply *${firstName().toLowerCase()}* to connect with ${firstName()}, or *0* for the list.` });
   return { actions };
 }
 
@@ -122,9 +130,9 @@ function handoff(store, chatId, reason) {
   store.clearMenu(chatId);
   let reply;
   if (reason === 'sell') {
-    reply = `Great! Please share your property details (area, size, expected price) and I'll pass them to ${firstName()} — she'll get back to you shortly. 🙏`;
+    reply = `💼 Great! Please share your property details (area, size, expected price) and ${firstName()} will personally help you sell it. She'll be in touch very soon. 🙏`;
   } else {
-    reply = `Sure! I'll connect you with ${firstName()} — she'll get back to you personally in a moment. 🙏`;
+    reply = `💬 Sure! I'm connecting you with *${firstName()}* now — she'll reply to you personally in a moment. 🙏`;
   }
   return { actions: [{ kind: 'text', text: reply }], handoff: true, handoffReply: reply };
 }
