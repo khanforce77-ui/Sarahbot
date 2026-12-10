@@ -42,7 +42,7 @@ module.exports = {
   getProp(id) { return props.find(p => String(p.id) === String(id)); },
   saveProp(p) {
     const id = Date.now().toString().slice(-8);
-    const prop = { id, area: '', beds: '', price: '', type: '', purpose: '', desc: '', pics: '', location: '', threeD: '', videoUrl: '', images: [], videos: [], createdAt: Date.now(), ...p };
+    const prop = { id, area: '', beds: '', price: '', type: '', purpose: '', desc: '', pics: '', location: '', threeD: '', videoUrl: '', listingUrl: '', images: [], videos: [], createdAt: Date.now(), ...p };
     prop.id = id;
     props.push(prop);
     saveProps();
@@ -53,7 +53,7 @@ module.exports = {
   updateProp(id, fields) {
     const p = props.find(x => String(x.id) === String(id));
     if (!p) return null;
-    for (const k of ['area', 'beds', 'price', 'type', 'purpose', 'desc', 'pics', 'location', 'threeD', 'videoUrl']) {
+    for (const k of ['area', 'beds', 'price', 'type', 'purpose', 'desc', 'pics', 'location', 'threeD', 'videoUrl', 'listingUrl']) {
       if (fields[k] !== undefined && fields[k] !== '') p[k] = fields[k];
     }
     if (Array.isArray(fields.images) && fields.images.length) {

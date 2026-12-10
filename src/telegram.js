@@ -8,7 +8,7 @@ function parseCaption(caption) {
   const text = (caption || '').trim();
   const lines = text.split('\n');
   const first = (lines[0] || '').split('|').map((s) => s.trim());
-  let pics = '', location = '', threeD = '', videoUrl = '';
+  let pics = '', location = '', threeD = '', videoUrl = '', listingUrl = '';
   const descLines = [];
   for (let i = 1; i < lines.length; i++) {
     const l = lines[i].trim();
@@ -19,17 +19,18 @@ function parseCaption(caption) {
     else if (low.startsWith('location:') || low.startsWith('loc:') || low.startsWith('map:')) location = val;
     else if (low.startsWith('3d') || low.startsWith('tour:')) threeD = val;
     else if (low.startsWith('video:') || low.startsWith('vid:') || low.startsWith('youtube:')) videoUrl = val;
+    else if (low.startsWith('bayut:') || low.startsWith('listing:') || low.startsWith('link:') || low.startsWith('propertyfinder:') || low.startsWith('pf:') || low.startsWith('dubizzle:')) listingUrl = val;
     else descLines.push(l);
   }
   return {
     area: first[0] || '', beds: first[1] || '', price: first[2] || '', type: first[3] || '', purpose: first[4] || '',
-    desc: descLines.join('\n').trim(), pics, location, threeD, videoUrl,
+    desc: descLines.join('\n').trim(), pics, location, threeD, videoUrl, listingUrl,
   };
 }
 
 function propertySummary(p) {
   const bits = [p.area, p.beds, p.price, p.type, p.purpose].filter(Boolean).join(' | ');
-  const links = [p.pics && '📷 ' + p.pics, p.location && '📍 ' + p.location, p.threeD && '🎥 ' + p.threeD, p.videoUrl && '📹 ' + p.videoUrl].filter(Boolean).join('\n');
+  const links = [p.pics && '📷 ' + p.pics, p.location && '📍 ' + p.location, p.threeD && '🎥 ' + p.threeD, p.videoUrl && '📹 ' + p.videoUrl, p.listingUrl && '🔗 ' + p.listingUrl].filter(Boolean).join('\n');
   const media = [
     (p.images && p.images.length) ? `🖼️ ${p.images.length} photo(s)` : '',
     (p.videos && p.videos.length) ? `📹 ${p.videos.length} video(s)` : '',
@@ -182,6 +183,9 @@ function initTelegram({ store, getWhatsApp }) {
         '`Dubai Marina | 2 BHK | 1.8M AED | Apartment | Buy`\n' +
         '`Sea view, high floor, ready. 1,250 sqft.`\n' +
         '(Last part = Buy / Rent / Sell. Next lines = details.)\n\n' +
+        '*Optional — add the Bayut / portal link:*\n' +
+        '`Bayut: https://www.bayut.com/property/...`\n' +
+        '(Also works: Location:, 3D:)\n\n' +
         '*Commands:*\n' +
         '/list – show all properties\n' +
         '/edit <id> – edit a property (then details on next lines)\n' +

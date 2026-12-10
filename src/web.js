@@ -18,6 +18,14 @@ function toYouTubeEmbed(url) {
   return m ? 'https://www.youtube.com/embed/' + m[1] : '';
 }
 
+function portalLabel(url) {
+  const u = (url || '').toLowerCase();
+  if (u.includes('bayut')) return 'Bayut';
+  if (u.includes('propertyfinder')) return 'Property Finder';
+  if (u.includes('dubizzle')) return 'Dubizzle';
+  return 'Full listing';
+}
+
 function galleryPage(p) {
   const title = [p.area, [p.beds, p.type].filter(Boolean).join(' ')].filter(Boolean).join(' — ') || 'Property';
   const imgs = (p.images || []).map((fp) => '/media/' + encodeURIComponent(path.basename(fp)));
@@ -26,6 +34,7 @@ function galleryPage(p) {
   const extraLinks = [
     p.location && `<a class="lnk" href="${esc(p.location)}" target="_blank" rel="noopener">📍 Location</a>`,
     p.threeD && `<a class="lnk" href="${esc(p.threeD)}" target="_blank" rel="noopener">🎥 3D Tour</a>`,
+    p.listingUrl && `<a class="lnk lnk-cta" href="${esc(p.listingUrl)}" target="_blank" rel="noopener">🔗 View on ${esc(portalLabel(p.listingUrl))}</a>`,
   ].filter(Boolean).join('');
   const grid = imgs.length
     ? imgs.map((u) => `<a href="${u}" target="_blank" rel="noopener"><img loading="lazy" src="${u}" alt=""></a>`).join('')
@@ -57,6 +66,7 @@ function galleryPage(p) {
   .desc{color:var(--mut);line-height:1.5;font-size:15px}
   .links{margin:10px 0 16px;display:flex;gap:10px;flex-wrap:wrap}
   .lnk{background:var(--card);color:var(--txt);text-decoration:none;padding:8px 12px;border-radius:10px;font-size:14px;border:1px solid #262b35}
+  .lnk-cta{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
   .grid img{width:100%;height:150px;object-fit:cover;border-radius:10px;display:block;background:var(--card)}
   .sec{font-size:15px;color:var(--mut);margin:18px 0 8px;font-weight:600}

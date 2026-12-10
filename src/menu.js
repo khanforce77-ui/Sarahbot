@@ -24,6 +24,14 @@ function propMatchesType(p, type) {
 }
 
 // ---------- shared pieces ----------
+function portalLabel(url) {
+  const u = (url || '').toLowerCase();
+  if (u.includes('bayut')) return 'Bayut';
+  if (u.includes('propertyfinder')) return 'Property Finder';
+  if (u.includes('dubizzle')) return 'Dubizzle';
+  return 'full listing';
+}
+
 function headerBlock(p) {
   const lines = [`🏡 *${p.area || ('Property #' + p.id)}*`];
   const sub = [p.beds, p.type].filter(Boolean).join(' · ');
@@ -70,6 +78,7 @@ function fullDetail(p) {
   if (p.location) extra.push(`📍 Location: ${p.location}`);
   if (p.threeD) extra.push(`🎥 3D Tour: ${p.threeD}`);
   if (p.pics) extra.push(`🖼️ Photos: ${p.pics}`);
+  if (p.listingUrl) extra.push(`🔗 View on ${portalLabel(p.listingUrl)}: ${p.listingUrl}`);
   if (extra.length) { lines.push(''); lines.push(...extra); }
   return lines.join('\n');
 }
